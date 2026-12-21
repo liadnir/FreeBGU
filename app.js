@@ -223,7 +223,9 @@ function renderMap(list) {
   const study = {};
   for (const x of S) study[x.building] = x.building === 22 ? "ספרייה" : "חדר לימוד";
   const pins = [];
-  for (const b of allBuildings()) {
+  const pinB = allBuildings();
+  if (o && o.kind !== "geo" && !pinB.some(b => String(b.id) === String(o.id))) pinB.push({ id: o.id, name: bName(o.id) });
+  for (const b of pinB) {
     const p = bpos(b.id);
     if (!p) continue;
     const id = String(b.id), me = o && o.kind !== "geo" && String(o.id) === id, to = sel === id;
@@ -470,8 +472,13 @@ async function checkIn(v) {
     console.warn(err);
   }
 }
-const buildingOptions = () => allBuildings()
+// every numbered campus building can be a starting point, also ones without open classrooms
+const buildingOptions = () => {
+  const all = new Map(allBuildings().map(b => [String(b.id), b.name]));
+  for (const [n, d] of Object.entries(C?.doors || {})) if (!all.has(n)) all.set(n, d.name || `בניין ${n}`);
+  return [...all].map(([id, name]) => ({ id, name })).sort((a, b) => a.id - b.id)
   .map(b => `<option value="${esc(b.id)}">${esc(b.id)} · ${esc(b.name)}</option>`).join("");
+};
 
 // ---------------- location ----------------
 function stopWatch() { if (geoWatch != null) navigator.geolocation?.clearWatch(geoWatch); geoWatch = null; }
