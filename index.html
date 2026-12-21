@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>כיתה פנויה בבן גוריון</title>
+<meta name="claude:search" content="אפליקציה לסטודנטים של אוניברסיטת בן גוריון שמראה אילו כיתות פנויות עכשיו ללמידה, לפי מערכת השעות של הסמסטר. מפת קמפוס מרקוס עם בניינים ושבילים מ-OpenStreetMap ושכבת לוויין, ניווט הליכה לאורך השבילים מהבניין שלך לכיתה הקרובה, הוראות הגעה צעד אחר צעד, וכמה סטודנטים כבר לומדים בכל כיתה. כולל את ספריית ארן וחדרי הלימוד העצמי, וחיפוש כיתה פנויה לפי יום ושעה.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="band">
+  <div class="head">
+    <div>
+      <h1>כיתה פנויה בבן גוריון</h1>
+      <p id="clock" class="clock">טוען את מערכת השעות…</p>
+    </div>
+    <p id="summary" class="summary"></p>
+  </div>
+</header>
+
+<div id="mine" class="mine" hidden></div>
+
+<main class="layout">
+  <section class="mapcard" aria-label="מפת הקמפוס">
+    <div class="map" id="mapbox">
+      <svg id="map" role="img" aria-label="מפת קמפוס מרקוס: בניינים, שבילים וכיתות פנויות"></svg>
+      <div class="pins"></div>
+      <div class="mapui">
+        <div class="seg" role="group" aria-label="סוג מפה">
+          <button type="button" data-layer="map">מפה</button>
+          <button type="button" data-layer="sat">לוויין</button>
+        </div>
+        <div class="zoom">
+          <button type="button" data-z="in" aria-label="התקרבות">+</button>
+          <button type="button" data-z="out" aria-label="התרחקות">−</button>
+          <button type="button" data-z="home" aria-label="כל הקמפוס">⌂</button>
+        </div>
+      </div>
+      <div class="routechip" id="routechip" hidden></div>
+      <p class="maptoast" id="maptoast" role="status" hidden></p>
+      <p class="attr"></p>
+    </div>
+  </section>
+
+  <aside class="side">
+    <div id="listview">
+      <div class="where">
+        <label for="building">אני ליד</label>
+        <select id="building"><option value="">בחר בניין</option></select>
+        <button id="locate" type="button" class="ghost">המיקום שלי</button>
+      </div>
+      <p id="locmsg" class="note" hidden></p>
+      <div class="when">
+        <button id="whenbtn" type="button" class="link">חיפוש לפי יום ושעה</button>
+        <div id="whenrow" class="where" hidden>
+          <label for="wday">ביום</label>
+          <select id="wday">
+            <option value="1">ראשון</option><option value="2">שני</option><option value="3">שלישי</option>
+            <option value="4">רביעי</option><option value="5">חמישי</option><option value="6">שישי</option>
+          </select>
+          <label for="wtime">בשעה</label>
+          <input id="wtime" type="time" step="900" value="10:00">
+          <button id="wnow" type="button" class="ghost">חזרה לעכשיו</button>
+        </div>
+      </div>
+      <h2 class="listtitle">ספרייה וחדרי לימוד</h2>
+      <ol id="spaces" class="list"></ol>
+      <h2 id="listtitle" class="listtitle"></h2>
+      <ol id="list" class="list" aria-live="polite"></ol>
+      <button id="more" type="button" class="ghost more" hidden>הצג עוד</button>
+    </div>
+
+    <article id="detail" class="detail" hidden aria-labelledby="dtitle"></article>
+
+    <footer class="foot">
+      <p id="source"></p>
+      <p>מבוסס על מערכת השעות השבועית. אירועים, שיעורי השלמה והזמנות חד-פעמיות לא מופיעים בה, לכן כדאי לבדוק את הכיתה לפני שמתיישבים. המפה והשבילים: © OpenStreetMap contributors.</p>
+      <p id="storemode"></p>
+    </footer>
+  </aside>
+</main>
+
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js" defer></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

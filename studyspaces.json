@@ -1,0 +1,63 @@
+{
+  "updated": "2026-12-21",
+  "note": "Hand-maintained list of study spaces that are not classrooms. Hours: day 1=Sunday..6=Friday, [start,end] in minutes from midnight. hours null = not published. periods override hours between from and to (inclusive).",
+  "spaces": [
+    {
+      "id": "aranne",
+      "building": 22,
+      "name": "הספרייה המרכזית ע\"ש ארן",
+      "where": "אולמות קריאה בקומות 1 עד 5",
+      "kind": "לימוד שקט, ליחידים ולקבוצות",
+      "hours": { "1": [[510, 1305]], "2": [[510, 1305]], "3": [[510, 1305]], "4": [[510, 1305]], "5": [[510, 1305]] },
+      "periods": [
+        {
+          "from": "2027-01-03", "to": "2027-02-12",
+          "label": "תקופת מבחנים: פתוח לקהילת האוניברסיטה בלבד",
+          "hours": { "1": [[480, 1305]], "2": [[480, 1305]], "3": [[480, 1305]], "4": [[480, 1305]], "5": [[480, 1305]], "6": [[480, 765]] }
+        }
+      ],
+      "info": "בשישי הספרייה סגורה, חוץ מתקופת המבחנים.",
+      "link": "https://www.bgu.ac.il/u/library/aranne/",
+      "source": "https://www.bgu.ac.il/en/u/library/aranne/openninghours/"
+    },
+    {
+      "id": "aranne-group",
+      "building": 22,
+      "name": "חדרי לימוד קבוצתיים בספרייה",
+      "where": "באולמות הקריאה של ספריית ארן",
+      "kind": "קבוצתי, בהזמנה מראש, 2 עד 10 אנשים",
+      "hours": { "1": [[510, 1305]], "2": [[510, 1305]], "3": [[510, 1305]], "4": [[510, 1305]], "5": [[510, 1305]] },
+      "periods": [
+        {
+          "from": "2027-01-03", "to": "2027-02-12",
+          "label": "תקופת מבחנים",
+          "hours": { "1": [[480, 1305]], "2": [[480, 1305]], "3": [[480, 1305]], "4": [[480, 1305]], "5": [[480, 1305]], "6": [[480, 765]] }
+        }
+      ],
+      "info": "צריך להזמין מראש, ובחדר צריכים להיות לפחות 2 אנשים. כל קבוצה יכולה להזמין עד פעמיים ביום, עד 4 שעות בסך הכול. את ההזמנה מאשרים בקישור שמגיע במייל, תוך 15 דקות. אם לא מגיעים תוך 15 דקות מתחילת ההזמנה, החדר עלול להשתחרר. השעות כאן הן שעות הספרייה, ושעות ההזמנה עצמן לא פורסמו.",
+      "link": "https://medlibcal.bgu.ac.il/reserve/aranne4",
+      "linkText": "הזמנת חדר",
+      "source": "https://www.bgu.ac.il/en/u/library/aranne/room-reservation/"
+    },
+    {
+      "id": "student-house",
+      "building": 70,
+      "name": "חדרי לימוד בבית הסטודנט",
+      "where": "קומה 1 וקומה 2",
+      "kind": "לימוד עצמי",
+      "hours": null,
+      "info": "שעות הפתיחה לא מופיעות באתר האגודה.",
+      "source": "https://bgu4u.co.il/learning-spaces/"
+    },
+    {
+      "id": "b35-study",
+      "building": 35,
+      "name": "חדר לימוד ליד המעליות",
+      "where": "בניין 35, ליד המעליות",
+      "kind": "לימוד עצמי",
+      "hours": null,
+      "info": "שעות הפתיחה לא מופיעות באתר האגודה.",
+      "source": "https://bgu4u.co.il/learning-spaces/"
+    }
+  ]
+}
