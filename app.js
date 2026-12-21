@@ -168,11 +168,6 @@ function spaceStatus(sp, t) {
   const next = list.find(([a]) => a > t.min);
   return { open: false, opens: next?.[0], label };
 }
-function studySpaces(t) {
-  const o = origin(), c = counts();
-  return S.map(sp => ({ sp, st: spaceStatus(sp, t), walk: walkTo(o, sp.building), people: c[`S|${sp.id}`] || 0 }))
-    .sort((a, b) => (b.st.open ? 2 : b.st.unknown ? 1 : 0) - (a.st.open ? 2 : a.st.unknown ? 1 : 0) || (a.walk?.m ?? 1e9) - (b.walk?.m ?? 1e9));
-}
 const statusText = st => st.unknown ? "שעות לא פורסמו" : st.open ? `פתוח עד ${hm(st.until)}` : st.opens != null ? `סגור, נפתח ב-${hm(st.opens)}` : "סגור";
 
 // "קומה 3" from room 311: a common numbering, so it is a guess
@@ -193,7 +188,6 @@ function render() {
   renderWhen(t);
   renderMap(list);
   const o = origin();
-  $("spaces").innerHTML = studySpaces(t).map(spaceCard).join("");
   $("listtitle").textContent = !list.length ? "" : (t.custom ? `כיתות פנויות ביום ${DAYS[t.day]} ב-${hm(t.min)}` : o ? "הכיתות הפנויות הקרובות אליך" : "כיתות פנויות. בחר בניין כדי לראות מה הכי קרוב");
   $("list").innerHTML = list.length ? list.slice(0, state.shown).map(card).join("")
     : `<li class="empty">${t.day === 7 ? "בשבת הקמפוס סגור." : !isOpen(t) ? `הקמפוס פתוח בין ${hm(DAY_START)} ל-${hm(dayEnd(t.day))}.` : t.custom ? "אין כיתה פנויה לחצי שעה בזמן הזה." : "כרגע אין כיתה פנויה לחצי השעה הקרובה."}</li>`;
@@ -212,15 +206,6 @@ function renderWhen(t) {
     if (document.activeElement !== $("wtime")) $("wtime").value = hm(t.min);
   }
 }
-function spaceCard(x) {
-  const { sp, st } = x, w = walkText(x.walk);
-  const people = !state.when && x.people ? ` · <span class="people">${x.people === 1 ? "סטודנט אחד רשום" : x.people + " סטודנטים רשומים"}</span>` : "";
-  return `<li class="room space" data-space="${esc(sp.id)}" tabindex="0" role="button">
-    <h3>${esc(sp.name)}</h3>
-    <div class="until st ${st.open ? "" : st.unknown ? "unk" : "off"}">${esc(statusText(st))}</div>
-    <p class="meta">${w ? `<span class="walk">${w}</span> · ` : ""}${esc(sp.kind)}${people}</p></li>`;
-}
-
 function card(r) {
   const people = state.when ? "" : r.people ? `<span class="people">${r.people === 1 ? "סטודנט אחד לומד" : r.people + " סטודנטים לומדים"} כאן</span>` : "אף אחד לא רשום כאן";
   const w = walkText(r.walk);
@@ -425,6 +410,7 @@ function renderSpace(refit) {
     return `<li><span>${DAYS[d]}</span><time>${list == null ? "לא פורסם" : list.length ? list.map(([a, b]) => `${hm(a)}–${hm(b)}`).join(", ") : "סגור"}</time></li>`;
   }).join("");
   const leftNow = st.open ? st.until - t.min : 180;
+  const others = S.filter(x => x.building === sp.building && x.id !== sp.id);
   $("detail").innerHTML = `
     <button type="button" class="back" id="dback">→ כל הכיתות</button>
     <h2 id="dtitle">${esc(sp.name)}</h2>
@@ -436,6 +422,7 @@ function renderSpace(refit) {
     ${routeHtml}
     ${t.custom || (!st.open && !st.unknown) ? "" : checkinHtml(key, leftNow, st.open ? st.until : null)}
     ${t.custom ? "" : `<p class="who">${whoText(key)}</p>`}
+    ${others.length ? `<p class="note">באותו בניין: ${others.map(o => `<button type="button" class="link" data-other="${esc(o.id)}">${esc(o.name)}</button>`).join(", ")}</p>` : ""}
     <h3 class="h3">שעות פתיחה ${spaceHours(sp, t).label ? "בתקופה הזאת" : ""}</h3>
     <ul class="sched week">${week}</ul>
     ${mapsBtn(sp.building)}
@@ -446,6 +433,7 @@ function renderSpace(refit) {
 function onDetailClick(e) {
   const el = e.target.closest("button,select"); if (!el) return;
   if (el.id === "dback") return closeRoom();
+  if (el.dataset.other) return openSpace(el.dataset.other);
   if (el.id === "dlocate") return locate();
   if (el.id === "dchange") {
     state.building = ""; geoYou = null; stopWatch();
@@ -528,10 +516,8 @@ function bind() {
     const li = e.target.closest(".room"); if (!li) return;
     if (li.dataset.space) openSpace(li.dataset.space); else openRoom(+li.dataset.ri);
   };
-  for (const id of ["list", "spaces"]) {
-    $(id).addEventListener("click", pickRoom);
-    $(id).addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pickRoom(e); } });
-  }
+  $("list").addEventListener("click", pickRoom);
+  $("list").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pickRoom(e); } });
   // search by weekday and time
   $("whenbtn").addEventListener("click", () => {
     // start from the next full hour, or tomorrow 10:00 when the campus is closed by then
@@ -575,7 +561,11 @@ async function boot() {
   if (C) {
     G = buildGraph(C);
     M = createMap($("mapbox"), C, {
-      onPin: id => { pickBuilding(id); },
+      // a library or study-room pin opens that place; any other pin sets "I'm near"
+      onPin: id => {
+        const sp = S.find(x => String(x.building) === String(id));
+        if (sp) openSpace(sp.id); else pickBuilding(id);
+      },
       onSatFail: () => toast("צילום לוויין לא זמין בתוך Claude, כי הדף חוסם תמונות מאתרים אחרים. כשהאפליקציה תעלה לאתר רגיל, השכבה תעבוד."),
       onHome: () => (route?.pts ? M.fit(M.bounds(route.pts), 56) : overview()),
     });
