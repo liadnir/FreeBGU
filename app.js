@@ -17,7 +17,7 @@ const wide = () => matchMedia("(min-width: 900px)").matches;
 
 // ---------------- state ----------------
 const saved = (() => { try { return JSON.parse(localStorage.getItem("openrooms.prefs") || "{}"); } catch { return {}; } })();
-const state = Object.assign({ building: "", nick: "", shown: 20 }, saved, self.claude?.hot?.data || {}, { selected: null, space: null, when: null });
+const state = Object.assign({ building: "", nick: "", shown: 20 }, saved, self.claude?.hot?.data || {}, { selected: null, space: null, place: null, when: null });
 self.claude?.hot?.snapshot?.(() => ({ building: state.building, nick: state.nick, shown: state.shown }));
 const persist = () => { try { localStorage.setItem("openrooms.prefs", JSON.stringify({ building: state.building, nick: state.nick })); } catch {} };
 
@@ -194,17 +194,22 @@ function render() {
   $("more").hidden = list.length <= state.shown;
   $("building").value = state.building;
   renderMine();
-  if (state.selected != null || state.space) renderDetail(false);
+  if (detailOpen()) renderDetail(false);
   persist();
 }
 
+// "now" or a chosen weekday and hour: day pills and a row of hour pills
+const hoursOf = day => { const out = []; for (let m = DAY_START; m <= dayEnd(day) - 60; m += 60) out.push(m); return out; };
 function renderWhen(t) {
+  $("wnow").setAttribute("aria-pressed", String(!t.custom));
+  $("whenbtn").setAttribute("aria-pressed", String(!!t.custom));
   $("whenrow").hidden = !t.custom;
-  $("whenbtn").hidden = !!t.custom;
-  if (t.custom) {
-    if (document.activeElement !== $("wday")) $("wday").value = String(t.day);
-    if (document.activeElement !== $("wtime")) $("wtime").value = hm(t.min);
-  }
+  if (!t.custom) return;
+  const today = israelNow().day;
+  $("wdays").innerHTML = [1, 2, 3, 4, 5, 6].map(d => `<button type="button" data-day="${d}" aria-pressed="${d === t.day}">${DAYS[d]}${d === today ? "<small>היום</small>" : d === today % 7 + 1 ? "<small>מחר</small>" : ""}</button>`).join("");
+  const hour = Math.floor(t.min / 60) * 60;
+  $("whours").innerHTML = hoursOf(t.day).map(m => `<button type="button" data-min="${m}" aria-pressed="${m === hour}">${hm(m)}</button>`).join("");
+  $("whours").querySelector("[aria-pressed=true]")?.scrollIntoView({ block: "nearest", inline: "center" });
 }
 function card(r) {
   const people = state.when ? "" : r.people ? `<span class="people">${r.people === 1 ? "סטודנט אחד לומד" : r.people + " סטודנטים לומדים"} כאן</span>` : "אף אחד לא רשום כאן";
@@ -224,7 +229,8 @@ function renderMap(list) {
   for (const x of S) study[x.building] = x.building === 22 ? "ספרייה" : "חדר לימוד";
   const pins = [];
   const pinB = allBuildings();
-  if (o && o.kind !== "geo" && !pinB.some(b => String(b.id) === String(o.id))) pinB.push({ id: o.id, name: bName(o.id) });
+  for (const id of [o && o.kind !== "geo" ? o.id : null, state.place?.bid])
+    if (id != null && !pinB.some(b => String(b.id) === String(id))) pinB.push({ id, name: bName(id) });
   for (const b of pinB) {
     const p = bpos(b.id);
     if (!p) continue;
@@ -238,11 +244,12 @@ function renderMap(list) {
   M.setYou(geoYou && o?.kind === "geo" ? o.pt : null);
 }
 
-const selBuilding = () => state.space ? String(S.find(x => x.id === state.space)?.building)
+const detailOpen = () => state.selected != null || !!state.space || !!state.place;
+const selBuilding = () => state.place ? String(state.place.bid) : state.space ? String(S.find(x => x.id === state.space)?.building)
   : state.selected != null ? String(D.rooms[state.selected][0]) : null;
 
 function overview() {
-  if (!M || state.selected != null || state.space) return;
+  if (!M || detailOpen()) return;
   const pts = D.buildings.map(b => bpos(b.id)).filter(Boolean);
   M.fit(M.bounds(pts), 30);
 }
@@ -266,11 +273,11 @@ function renderMine() {
 let route = null;   // {pts, steps, offset}
 let lastRouteKey = "";
 function openSpace(id) {
-  state.space = id; state.selected = null;
+  state.space = id; state.selected = null; state.place = null;
   showDetail();
 }
 function openRoom(ri) {
-  state.selected = ri; state.space = null;
+  state.selected = ri; state.space = null; state.place = null;
   showDetail();
 }
 function showDetail() {
@@ -283,7 +290,7 @@ function showDetail() {
   else $("dback")?.focus({ preventScroll: true });
 }
 function closeRoom() {
-  state.selected = null; state.space = null;
+  state.selected = null; state.space = null; state.place = null;
   route = null; lastRouteKey = "";
   $("detail").hidden = true;
   $("listview").hidden = false;
@@ -360,14 +367,18 @@ function whoText(key) {
     ? `${here.length === 1 ? "סטודנט אחד רשום" : here.length + " סטודנטים רשומים"} כאן עכשיו${named.length ? ": " + named.join(", ") + (anon ? ` ועוד ${anon}` : "") : ""}`
     : "אף אחד לא רשום כאן עכשיו.";
 }
+// fixed lengths that end at least 15 minutes before the room stops being free; "until" covers the rest
+const STAY_LABEL = { 30: "חצי שעה", 60: "שעה", 90: "שעה וחצי", 120: "שעתיים", 180: "3 שעות" };
+const stayOptions = leftNow => [30, 60, 90, 120, 180].filter(m => m <= leftNow - 15)
+  .filter((m, i, a) => !(m === 90 && a.includes(120)) && !(m === 30 && a.includes(90)));
 function checkinHtml(key, leftNow, untilMin) {
   const mine = store?.mine(), keepNick = $("nick")?.value;
   return `
     <fieldset class="checkin">
       <legend>${mine?.room === key ? "אתה רשום כאן. לעדכן את הזמן?" : "אני הולך לשם"}</legend>
       <div class="chips" id="stay">
-        ${[60, 120, 180].filter(m => m <= leftNow).map(m => `<button type="button" data-v="${m}">${m === 60 ? "שעה" : m === 120 ? "שעתיים" : "3 שעות"}</button>`).join("")}
-        ${untilMin != null ? `<button type="button" data-v="until">עד ${hm(untilMin)}</button>` : ""}
+        ${stayOptions(leftNow).map(m => `<button type="button" data-v="${m}">${STAY_LABEL[m]}</button>`).join("")}
+        ${untilMin != null ? `<button type="button" data-v="until">עד ${hm(untilMin)} (${dur(leftNow)})</button>` : ""}
       </div>
       <input id="nick" class="nick" maxlength="24" placeholder="שם להצגה (לא חובה)" value="${esc(keepNick ?? state.nick)}" aria-label="שם להצגה, לא חובה">
       <p class="note">אחרים יראו רק כמה סטודנטים רשומים ואת השם שבחרת, אם בחרת. הרישום נמחק בסוף הזמן.</p>
@@ -375,6 +386,7 @@ function checkinHtml(key, leftNow, untilMin) {
 }
 
 function renderDetail(refit) {
+  if (state.place) return renderPlace(refit);
   if (state.space) return renderSpace(refit);
   const ri = state.selected, t = moment();
   const [bid, room] = D.rooms[ri], b = bById(bid);
@@ -402,31 +414,53 @@ function renderDetail(refit) {
     <p class="note" id="dmsg" role="status"></p>`;
 }
 
+// a building and room from the course search, which may be outside the free-classroom list
+function openPlace(place) {
+  state.place = place; state.selected = null; state.space = null;
+  showDetail();
+}
+function renderPlace(refit) {
+  const pl = state.place;
+  const routeHtml = routeSection(pl.bid, `p${pl.bid}`, refit, "הכיתה בבניין שבו אתה נמצא.");
+  const floor = pl.room ? floorHint(pl.room) : "";
+  $("detail").innerHTML = `
+    <button type="button" class="back" id="dback">→ כל הכיתות</button>
+    <h2 id="dtitle">${esc(pl.title)}</h2>
+    <p class="sub">${esc(bName(pl.bid))} · בניין ${esc(pl.bid)}${pl.room ? ` · חדר ${esc(pl.room)}` : ""}${floor ? ` · ${floor}` : ""}</p>
+    ${pl.when ? (([d, a, b, k]) => `<p class="status">יום ${esc(d)} <bdi dir="ltr">${esc(a)}–${esc(b)}</bdi>${k ? " · " + esc(k) : ""}</p>`)(pl.when.split("|")) : ""}
+    ${routeHtml}
+    <p><button type="button" class="link" id="dcourse">חזרה לפרטי הקורס</button></p>
+    ${mapsBtn(pl.bid)}
+    <p class="note" id="dmsg" role="status"></p>`;
+}
+
 function renderSpace(refit) {
   const sp = S.find(x => x.id === state.space), t = moment();
   if (!sp) return closeRoom();
   const st = spaceStatus(sp, t), key = `S|${sp.id}`;
   const routeHtml = routeSection(sp.building, `s${sp.id}`, refit, "המקום נמצא בבניין שבו אתה נמצא.");
-  const week = [1, 2, 3, 4, 5, 6].map(d => {
-    const { list } = spaceHours(sp, { ...t, day: d });
+  const days = [1, 2, 3, 4, 5, 6].map(d => [d, spaceHours(sp, { ...t, day: d }).list]);
+  const week = days.every(([, list]) => list == null) ? "" : days.map(([d, list]) => {
     return `<li><span>${DAYS[d]}</span><time>${list == null ? "לא פורסם" : list.length ? list.map(([a, b]) => `${hm(a)}–${hm(b)}`).join(", ") : "סגור"}</time></li>`;
   }).join("");
-  const leftNow = st.open ? st.until - t.min : 180;
+  // hours not published: assume the campus hours
+  const untilMin = st.open ? st.until : st.unknown ? dayEnd(t.day) : null;
+  const leftNow = untilMin == null ? 0 : untilMin - t.min;
   const others = S.filter(x => x.building === sp.building && x.id !== sp.id);
   $("detail").innerHTML = `
     <button type="button" class="back" id="dback">→ כל הכיתות</button>
     <h2 id="dtitle">${esc(sp.name)}</h2>
     <p class="sub">${esc(bName(sp.building))} · בניין ${esc(sp.building)} · ${esc(sp.where)}</p>
-    <p class="status ${st.open ? "" : "busy"}">${t.custom ? `ביום ${DAYS[t.day]} ב-${hm(t.min)}: ` : ""}${esc(statusText(st))}</p>
+    ${st.unknown ? "" : `<p class="status ${st.open ? "" : "busy"}">${t.custom ? `ביום ${DAYS[t.day]} ב-${hm(t.min)}: ` : ""}${esc(statusText(st))}</p>`}
     ${st.label ? `<p class="note">${esc(st.label)}</p>` : ""}
     <p>${esc(sp.kind)}. ${esc(sp.info || "")}</p>
     ${sp.link ? `<a class="btn" href="${esc(sp.link)}" target="_blank" rel="noopener">${esc(sp.linkText || "לאתר")}</a>` : ""}
     ${routeHtml}
-    ${t.custom || (!st.open && !st.unknown) ? "" : checkinHtml(key, leftNow, st.open ? st.until : null)}
+    ${t.custom || !isOpen(t) || leftNow < 15 ? "" : checkinHtml(key, leftNow, untilMin)}
     ${t.custom ? "" : `<p class="who">${whoText(key)}</p>`}
     ${others.length ? `<p class="note">באותו בניין: ${others.map(o => `<button type="button" class="link" data-other="${esc(o.id)}">${esc(o.name)}</button>`).join(", ")}</p>` : ""}
-    <h3 class="h3">שעות פתיחה ${spaceHours(sp, t).label ? "בתקופה הזאת" : ""}</h3>
-    <ul class="sched week">${week}</ul>
+    ${week ? `<h3 class="h3">שעות פתיחה ${spaceHours(sp, t).label ? "בתקופה הזאת" : ""}</h3>
+    <ul class="sched week">${week}</ul>` : ""}
     ${mapsBtn(sp.building)}
     <p class="note">מקור: <a href="${esc(sp.source)}" target="_blank" rel="noopener">${esc(new URL(sp.source).hostname)}</a>. כדאי לבדוק שינויים לפני שמגיעים.</p>
     <p class="note" id="dmsg" role="status"></p>`;
@@ -436,6 +470,7 @@ function onDetailClick(e) {
   const el = e.target.closest("button,select"); if (!el) return;
   if (el.id === "dback") return closeRoom();
   if (el.dataset.other) return openSpace(el.dataset.other);
+  if (el.id === "dcourse") return openCourses(state.place?.code);
   if (el.id === "dlocate") return locate();
   if (el.id === "dchange") {
     state.building = ""; geoYou = null; stopWatch();
@@ -456,13 +491,13 @@ async function checkIn(v) {
   let key, u;
   if (state.space) {
     const sp = S.find(x => x.id === state.space), st = spaceStatus(sp, t);
-    key = `S|${sp.id}`; u = st.open ? st.until : st.unknown ? t.min + 180 : null;
+    key = `S|${sp.id}`; u = st.open ? st.until : st.unknown && isOpen(t) ? dayEnd(t.day) : null;
   } else {
     key = roomKey(state.selected); u = freeUntil(state.selected, t);
   }
   if (!store || u == null || state.when) return;
   state.nick = ($("nick")?.value || "").trim().slice(0, 24);
-  const minutes = v === "until" ? Math.max(15, u - t.min) : +v;
+  const minutes = v === "until" ? Math.max(15, u - t.min) : Math.min(+v, Math.max(15, u - t.min));
   try {
     await store.checkIn(key, Date.now() + minutes * 60000, state.nick);
     render();
@@ -479,6 +514,90 @@ const buildingOptions = () => {
   return [...all].map(([id, name]) => ({ id, name })).sort((a, b) => a.id - b.id)
   .map(b => `<option value="${esc(b.id)}">${esc(b.id)} · ${esc(b.name)}</option>`).join("");
 };
+
+// ---------------- where is my course ----------------
+const SITE_URL = CFG.SITE_URL || location.href.split(/[?#]/)[0];
+const SHARE_TEXT = `מחפשים כיתה פנויה ללמוד בה בבן גוריון? 📚
+האתר מראה אילו כיתות פנויות עכשיו לפי מערכת השעות, עד מתי, ואיך מגיעים אליהן הכי מהר. יש בו גם את הספרייה וחדרי הלימוד, וחיפוש של המיקום של כל קורס.
+${SITE_URL}`;
+let COURSES = null, courseView = null;
+const MY_KEY = "openrooms.mycourses";
+const myCourses = () => { try { return JSON.parse(localStorage.getItem(MY_KEY) || "[]"); } catch { return []; } };
+const norm = x => String(x).replace(/["'״׳`\-–.,()]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+
+async function openCourses(code) {
+  const dlg = $("courses");
+  if (!dlg.open) dlg.showModal();
+  courseView = code || courseView;
+  if (!COURSES) {
+    $("cbody").innerHTML = `<p class="note">טוען את רשימת הקורסים…</p>`;
+    try {
+      COURSES = (await fetch("courses.json").then(r => r.json())).courses
+        .map(c => ({ code: c[0], name: c[1], groups: c[2], exams: c[3], key: norm(c[1]), digits: c[0].replace(/\D/g, "") }));
+    } catch {
+      $("cbody").innerHTML = `<p class="note">לא הצלחתי לטעון את רשימת הקורסים.</p>`;
+      return;
+    }
+  }
+  renderCourses();
+  if (!courseView) $("cq").focus();
+}
+
+function renderCourses() {
+  if (!COURSES) return;
+  if (courseView) return renderCourse(COURSES.find(c => c.code === courseView));
+  const q = norm($("cq").value), qd = $("cq").value.replace(/\D/g, "");
+  let list, title;
+  if (!q) {
+    const mine = myCourses();
+    list = COURSES.filter(c => mine.includes(c.code));
+    title = list.length ? "הקורסים שלי" : "";
+  } else {
+    const words = q.split(" ");
+    list = COURSES.filter(c => (qd.length >= 3 && c.digits.includes(qd)) || words.every(w => c.key.includes(w)))
+      .sort((a, b) => (b.key.startsWith(q) - a.key.startsWith(q)) || a.name.length - b.name.length);
+    title = list.length ? `${list.length > 40 ? "40 מתוך " + list.length : list.length} תוצאות` : "";
+  }
+  $("cbody").innerHTML = (title ? `<h3 class="h3">${title}</h3>` : "") + (list.length
+    ? `<ul class="clist">${list.slice(0, 40).map(c => `<li><button type="button" data-code="${esc(c.code)}"><b>${esc(c.name)}</b><small>${esc(c.code)}</small></button></li>`).join("")}</ul>`
+    : `<p class="note">${q ? "לא נמצא קורס. אפשר לחפש לפי חלק מהשם או לפי מספר הקורס." : "חפשו קורס לפי שם או מספר, למשל \"מבוא\" או 202.1.1011. קורס ששומרים בכוכב יופיע כאן בפעם הבאה."}</p>`);
+}
+
+const dateText = d => { const [y, m, dd] = d.split("-"); return `${+dd}.${+m}.${y}`; };
+function renderCourse(c) {
+  if (!c) { courseView = null; return renderCourses(); }
+  const saved = myCourses().includes(c.code);
+  const meet = c.groups.filter(g => g[3].length);
+  $("cbody").innerHTML = `
+    <button type="button" class="back" id="cback">→ לחיפוש</button>
+    <div class="chead"><div><h3 class="ctitle">${esc(c.name)}</h3><p class="sub">${esc(c.code)}</p></div>
+      <button type="button" class="ghost star" id="cstar" aria-pressed="${saved}">${saved ? "★ שמור" : "☆ שמירה"}</button></div>
+    ${meet.length ? meet.map(([gno, kind, lect, ms]) => `
+      <section class="cgroup"><h4>${esc(kind || "קבוצה")} · קבוצה ${esc(gno)}${lect ? ` · ${esc(lect)}` : ""}</h4>
+      <ul>${ms.map(([day, st, en, b, room, where]) => {
+        const go = b != null && C?.doors?.[b];
+        const place = b != null ? `${esc(bName(b))} (${b})${room ? `, חדר ${esc(room)}` : ""}` : esc(where || "לא צוין מקום");
+        return `<li><span><b>${DAYS[day] || ""} <bdi dir="ltr">${hm(st)}–${hm(en)}</bdi></b><br>${place}</span>${go ? `<button type="button" class="ghost" data-go="${b}" data-room="${esc(room)}" data-when="${esc([DAYS[day], hm(st), hm(en), kind || ""].join("|"))}">ניווט</button>` : ""}</li>`;
+      }).join("")}</ul></section>`).join("") : `<p class="note">לקורס הזה אין מפגשים קבועים בקמפוס במערכת השעות.</p>`}
+    ${c.exams.length ? `<section class="cgroup"><h4>מבחנים</h4><ul>${c.exams.map(([moed, d, st, place]) => `<li><span><b>מועד ${esc(moed)} · ${dateText(d)}${st != null ? " · " + hm(st) : ""}</b><br>${esc(place || "המקום עוד לא פורסם")}</span></li>`).join("")}</ul></section>` : ""}`;
+}
+
+function onCourseClick(e) {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.code) { courseView = b.dataset.code; renderCourses(); $("courses").scrollTop = 0; return; }
+  if (b.id === "cback") { courseView = null; renderCourses(); $("cq").focus(); return; }
+  if (b.id === "cstar") {
+    const mine = myCourses(), i = mine.indexOf(courseView);
+    if (i >= 0) mine.splice(i, 1); else mine.push(courseView);
+    try { localStorage.setItem(MY_KEY, JSON.stringify(mine)); } catch {}
+    return renderCourses();
+  }
+  if (b.dataset.go) {
+    const c = COURSES.find(x => x.code === courseView);
+    $("courses").close();
+    openPlace({ bid: +b.dataset.go, room: b.dataset.room, title: c.name, when: b.dataset.when, code: c.code });
+  }
+}
 
 // ---------------- location ----------------
 function stopWatch() { if (geoWatch != null) navigator.geolocation?.clearWatch(geoWatch); geoWatch = null; }
@@ -525,25 +644,36 @@ function bind() {
   };
   $("list").addEventListener("click", pickRoom);
   $("list").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pickRoom(e); } });
-  // search by weekday and time
+  // search by weekday and hour
   $("whenbtn").addEventListener("click", () => {
+    if (state.when) return;
     // start from the next full hour, or tomorrow 10:00 when the campus is closed by then
     const now = israelNow(), next = Math.ceil((now.min + 1) / 60) * 60;
-    state.when = isOpen({ ...now, min: next }) ? { day: now.day, min: next }
+    state.when = now.day < 7 && next <= dayEnd(now.day) - 60 ? { day: now.day, min: next }
       : { day: now.day >= 6 ? 1 : now.day + 1, min: 10 * 60 };
-    state.shown = 20; render(); $("wday").focus();
-  });
-  const setWhen = () => {
-    const [h, m] = ($("wtime").value || "10:00").split(":").map(Number);
-    state.when = { day: +$("wday").value, min: h * 60 + m };
     state.shown = 20; render();
-  };
-  $("wday").addEventListener("change", setWhen);
-  $("wtime").addEventListener("change", setWhen);
-  $("wnow").addEventListener("click", () => { state.when = null; render(); $("whenbtn").focus(); });
+  });
+  $("wnow").addEventListener("click", () => { if (!state.when) return; state.when = null; state.shown = 20; render(); });
+  $("wdays").addEventListener("click", e => {
+    const b = e.target.closest("[data-day]"); if (!b) return;
+    const day = +b.dataset.day, hs = hoursOf(day);
+    state.when = { day, min: Math.min(state.when.min, hs[hs.length - 1]) };
+    state.shown = 20; render();
+  });
+  $("whours").addEventListener("click", e => {
+    const b = e.target.closest("[data-min]"); if (!b) return;
+    state.when = { ...state.when, min: +b.dataset.min };
+    state.shown = 20; render();
+  });
+  // course search and sharing
+  $("coursebtn").addEventListener("click", () => openCourses());
+  $("cclose").addEventListener("click", () => $("courses").close());
+  $("courses").addEventListener("click", e => { if (e.target === $("courses")) $("courses").close(); else onCourseClick(e); });
+  $("cq").addEventListener("input", () => { courseView = null; renderCourses(); });
+  $("share").href = "https://wa.me/?text=" + encodeURIComponent(SHARE_TEXT);
   $("detail").addEventListener("click", onDetailClick);
   $("detail").addEventListener("change", e => { if (e.target.id === "dfrom") pickBuilding(e.target.value); });
-  addEventListener("keydown", e => { if (e.key === "Escape" && (state.selected != null || state.space)) closeRoom(); });
+  addEventListener("keydown", e => { if (e.key === "Escape" && detailOpen() && !$("courses").open) closeRoom(); });
   setInterval(() => { if (!state.when) render(); }, 60_000);
   addEventListener("claude:export", e => e.detail.setRows("#list", lastList.map(r => ({
     "בניין": `${r.b?.name || ""} (${r.bid})`, "חדר": r.room, "פנויה עד": hm(r.until),

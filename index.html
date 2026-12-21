@@ -18,6 +18,10 @@
     </div>
     <p id="summary" class="summary"></p>
   </div>
+  <nav class="actions" aria-label="פעולות">
+    <button type="button" id="coursebtn" class="act">🔎 איפה הקורס שלי?</button>
+    <a id="share" class="act wa" href="https://wa.me/" target="_blank" rel="noopener">אהבתם? שתפו בוואטסאפ</a>
+  </nav>
 </header>
 
 <div id="mine" class="mine" hidden></div>
@@ -53,16 +57,13 @@
       </div>
       <p id="locmsg" class="note" hidden></p>
       <div class="when">
-        <button id="whenbtn" type="button" class="link">חיפוש לפי יום ושעה</button>
-        <div id="whenrow" class="where" hidden>
-          <label for="wday">ביום</label>
-          <select id="wday">
-            <option value="1">ראשון</option><option value="2">שני</option><option value="3">שלישי</option>
-            <option value="4">רביעי</option><option value="5">חמישי</option><option value="6">שישי</option>
-          </select>
-          <label for="wtime">בשעה</label>
-          <input id="wtime" type="time" step="900" value="10:00">
-          <button id="wnow" type="button" class="ghost">חזרה לעכשיו</button>
+        <div class="seg whenmode" role="group" aria-label="מתי">
+          <button type="button" id="wnow" aria-pressed="true">עכשיו</button>
+          <button type="button" id="whenbtn" aria-pressed="false">יום ושעה אחרים</button>
+        </div>
+        <div id="whenrow" class="whenpick" hidden>
+          <div class="days" id="wdays" role="group" aria-label="יום"></div>
+          <div class="hours" id="whours" role="group" aria-label="שעה"></div>
         </div>
       </div>
       <h2 id="listtitle" class="listtitle"></h2>
@@ -79,6 +80,15 @@
     </footer>
   </aside>
 </main>
+
+<dialog id="courses" class="sheet" aria-labelledby="ctitle">
+  <div class="sheethead">
+    <h2 id="ctitle">איפה הקורס שלי?</h2>
+    <button type="button" id="cclose" class="ghost" aria-label="סגירה">✕</button>
+  </div>
+  <input id="cq" type="search" placeholder="שם הקורס או מספר הקורס" autocomplete="off" aria-label="חיפוש קורס">
+  <div id="cbody" aria-live="polite"></div>
+</dialog>
 
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.min.js" defer></script>

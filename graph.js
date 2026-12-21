@@ -1,8 +1,10 @@
 // Walking graph over the campus paths (OpenStreetMap), shortest routes and spoken-style directions.
 // Coordinates are local meters: x east, y north (see scraper/campus_map.py).
 
-// edge classes from campus_map.py: 1 main road, 2 road, 3 service/residential, 4 footpath, 5 steps
-const COST = [0, 1.6, 1.25, 1.05, 1, 1.4];
+// edge classes from campus_map.py: 1 main road, 2 road, 3 service/residential, 4 footpath, 5 steps,
+// 6 indoor passage between connected buildings
+const COST = [0, 1.6, 1.25, 1.05, 1, 1.4, 1];
+const INDOOR = 6;
 export const WALK_M_PER_MIN = 75;
 const STEPS_EXTRA = 0.5;   // stairs take about 1.5x as long as flat walking
 
@@ -17,12 +19,14 @@ export function buildGraph(C) {
     adj[a].push(b, len, c);
     adj[b].push(a, len, c);
   }
-  return { N, X, Y, adj };
+  // nodes inside a building (ends of an indoor passage): {node: building number}
+  return { N, X, Y, adj, inside: C.inside || {} };
 }
 
 export function nearestNode(G, x, y) {
   let best = -1, bd = Infinity;
   for (let i = 0; i < G.N; i++) {
+    if (G.inside[i] != null) continue;   // never start or end inside a passage
     const d = (G.X[i] - x) ** 2 + (G.Y[i] - y) ** 2;
     if (d < bd) { bd = d; best = i; }
   }
@@ -112,9 +116,17 @@ export function directions(G, path, { landmarks = [], fromLabel = "", toLabel = 
   const heading = (a, b) => Math.atan2(b[1] - a[1], b[0] - a[0]);
   const LOOK = 18, MIN_TURN = 40, MERGE = 26;
   const angle = (a1, a2) => { const d = (a2 - a1) * 180 / Math.PI; return ((d + 540) % 360) - 180; };  // + = left
+  // indoor stretches: runs of passage edges, told as one step and never split by turns
+  const indoor = path.slice(0, -1).map((v, i) => edgeClass(G, v, path[i + 1]) === INDOOR);
+  const runs = [];
+  for (let i = 0; i < n - 1; i++) {
+    if (!indoor[i]) continue;
+    if (runs.length && runs[runs.length - 1][1] === i) runs[runs.length - 1][1] = i + 1;
+    else runs.push([i, i + 1]);
+  }
   const cand = [];
   for (let i = 1; i < n - 1; i++) {
-    if (cum[i] < 10 || total - cum[i] < 10) continue;
+    if (cum[i] < 10 || total - cum[i] < 10 || indoor[i - 1] || indoor[i]) continue;
     const diff = angle(heading(at(cum[i] - LOOK), P[i]), heading(P[i], at(cum[i] + LOOK)));
     if (Math.abs(diff) >= MIN_TURN) cand.push({ i, diff });
   }
@@ -145,17 +157,34 @@ export function directions(G, path, { landmarks = [], fromLabel = "", toLabel = 
   };
   const hasSteps = (a, b) => { let s = 0; for (let i = a; i < b; i++) if (edgeClass(G, path[i], path[i + 1]) === 5) s += cum[i + 1] - cum[i]; return s > 4; };
 
-  const cuts = [0, ...turns.map(t => t.i), n - 1];
+  const turnAt = new Map(turns.map(t => [t.i, t.diff]));
+  const runAt = new Map(runs.map(r => [r[0], r[1]]));
+  const runEnds = new Set(runs.map(r => r[1]));
+  const cuts = [...new Set([0, ...turns.map(t => t.i), ...runs.flat(), n - 1])].sort((x, y) => x - y);
   const steps = [];
-  const h0 = Math.atan2(at(Math.min(25, total))[0] - P[0][0], at(Math.min(25, total))[1] - P[0][1]);  // from north, clockwise
-  const comp = COMPASS[Math.round(((h0 * 180 / Math.PI + 360) % 360) / 45) % 8];
+  const compassAt = i => {   // compass word for the first ~25 m after path index i, from north, clockwise
+    const p2 = at(Math.min(cum[i] + 25, total));
+    const h = Math.atan2(p2[0] - P[i][0], p2[1] - P[i][1]);
+    return COMPASS[Math.round(((h * 180 / Math.PI + 360) % 360) / 45) % 8];
+  };
+  const comp = compassAt(0);
   for (let k = 0; k < cuts.length - 1; k++) {
     const a = cuts[k], b = cuts[k + 1], m = round10(cum[b] - cum[a]);
     const st = hasSteps(a, b) ? ", כולל מדרגות" : "";
     let text;
-    if (k === 0) text = `יוצאים ${fromLabel ? "מ" + fromLabel + " " : ""}והולכים ${comp} ${m} מ'${st}`;
+    if (runAt.get(a) === b) {
+      const blds = [];
+      for (let j = a; j <= b; j++) { const id = G.inside[path[j]]; if (id != null && blds[blds.length - 1] !== id) blds.push(id); }
+      text = blds.length > 1
+        ? `${a === 0 ? `מבניין ${blds[0]} עוברים` : `נכנסים לבניין ${blds[0]} ועוברים`} בפנים לבניין ${blds.slice(1).join(" ומשם לבניין ")}`
+        : `עוברים דרך בניין ${blds[0] ?? ""}`;
+    } else if (runEnds.has(a)) {
+      const last = [...Array(a + 1).keys()].reverse().map(j => G.inside[path[j]]).find(id => id != null);
+      text = `יוצאים מבניין ${last} והולכים ${compassAt(a)} ${m} מ'${st}`;
+    } else if (k === 0) text = `יוצאים ${fromLabel ? "מ" + fromLabel + " " : ""}והולכים ${comp} ${m} מ'${st}`;
+    else if (!turnAt.has(a)) text = `ממשיכים ${m} מ'${st}`;
     else {
-      const d = turns[k - 1].diff, side = d > 0 ? "שמאלה" : "ימינה";
+      const d = turnAt.get(a), side = d > 0 ? "שמאלה" : "ימינה";
       const verb = Math.abs(d) < 60 ? `מטים קלות ${side}` : Math.abs(d) > 140 ? `פונים חדות ${side}` : `פונים ${side}`;
       const lm = near(P[a], 45);
       text = `${verb}${lm ? ` ליד בניין ${lm.id}` : ""} וממשיכים ${m} מ'${st}`;
